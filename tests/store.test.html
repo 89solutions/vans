@@ -234,6 +234,21 @@
         equal(store.state.log.length, 0);
         throwsWith(() => store.setStarterCount(part, 'lots'), 'number');
       },
+      'a copy kept before an update can be restored': () => {
+        const { store, item, clock, storage } = setup();
+        equal(store.copyTime(), null);
+        throwsWith(() => store.restoreCopy(), 'no copy');
+        equal(store.keepCopy(), true);
+        equal(store.copyTime(), clock.time);
+        store.useItem(item.id, 4);
+        store.reset();
+        equal(store.state.items.length, 0);
+        const reopened = VanStore.createStore(storage);
+        reopened.restoreCopy();
+        equal(reopened.findItem('Elbow').qty, 10);
+        equal(reopened.state.setupComplete, true);
+        equal(VanStore.createStore(storage).findItem('Elbow').qty, 10);
+      },
       'barcodes link to one part and are found again': () => {
         const { store, item } = setup();
         equal(item.barcodes.length, 0);

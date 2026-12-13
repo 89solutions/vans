@@ -896,3 +896,6 @@ button:disabled { cursor: default; }
 
 .barcode-code { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; overflow-wrap: anywhere; }
 .link-rows:empty { display: none; }
+
+/* Update banner: the toast's look, at the top so it never covers the toast or the tabs. */
+.update-bar { top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
