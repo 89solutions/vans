@@ -4,6 +4,7 @@
 
   const root = document.getElementById('app');
   const toastEl = document.getElementById('toast');
+  const updateEl = document.getElementById('update');
   const store = VanStore.createStore(openStorage(), {
     onSaveError: () => showToast('Could not save to this device. Your last change may be lost.'),
   });
@@ -1716,6 +1717,7 @@
           h('button', { class: 'btn btn-wide', type: 'button', onclick: downloadBackup }, 'Download backup'),
           h('button', { class: 'btn btn-wide', type: 'button', onclick: () => fileInput.click() }, 'Restore a backup'),
           fileInput)),
+      versionCard(),
       h('section', { class: 'card' },
         h('h2', null, 'Start over'),
         h('p', { class: 'muted' }, 'Deletes all stock and history on this device and takes you back to first-time setup.'),
@@ -1814,11 +1816,151 @@
     }
   }
 
+  /* ---------- Updates ---------- */
+
+  // A new version downloads in the background, then waits until Update is tapped.
+  const updates = { registration: null, applying: false, lastCheck: 0 };
+  const UPDATE_CHECK_MS = 60 * 60 * 1000;
+  const UPDATED_FLAG = 'vans.just-updated';
+
+  function showUpdateBar() {
+    if (updates.applying) return;
+    updateEl.replaceChildren(
+      h('span', { class: 'toast-text' }, 'A new version of Van Stock is ready.'),
+      h('button', { class: 'toast-action', type: 'button', onclick: applyUpdate }, 'Update'));
+    updateEl.hidden = false;
+  }
+
+  function applyUpdate() {
+    // A copy of the stock first, as a fallback if anything goes wrong.
+    store.keepCopy();
+    try {
+      sessionStorage.setItem(UPDATED_FLAG, '1');
+    } catch (err) {
+      // Only the "updated" message is lost.
+    }
+    updates.applying = true;
+    updateEl.replaceChildren(h('span', { class: 'toast-text' }, 'Updating…'));
+    const waiting = updates.registration && updates.registration.waiting;
+    if (waiting) waiting.postMessage({ type: 'update-now' });
+    else location.reload();
+  }
+
+  function checkNow() {
+    updates.lastCheck = Date.now();
+    return updates.registration.update();
+  }
+
+  function watchForUpdates(registration) {
+    updates.registration = registration;
+    const offerWhenReady = (worker) => {
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) showUpdateBar();
+      });
+    };
+    if (registration.waiting && navigator.serviceWorker.controller) showUpdateBar();
+    offerWhenReady(registration.installing);
+    registration.addEventListener('updatefound', () => offerWhenReady(registration.installing));
+    // Checks every hour while open, and when the app comes back on screen if it has been a few minutes.
+    setInterval(() => checkNow().catch(() => {}), UPDATE_CHECK_MS);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && Date.now() - updates.lastCheck > 5 * 60 * 1000) checkNow().catch(() => {});
+    });
+  }
+
+  // The version running now, from the service worker that serves it.
+  function appVersion() {
+    const controller = 'serviceWorker' in navigator ? navigator.serviceWorker.controller : null;
+    if (!controller) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const channel = new MessageChannel();
+      channel.port1.onmessage = (event) => resolve(event.data);
+      controller.postMessage({ type: 'version' }, [channel.port2]);
+      setTimeout(() => resolve(null), 1500);
+    });
+  }
+
+  async function checkForUpdates(status) {
+    const registration = updates.registration;
+    if (!registration) {
+      status.textContent = 'Updates work once the app is opened from its web address.';
+      return;
+    }
+    status.textContent = 'Checking…';
+    try {
+      await checkNow();
+    } catch (err) {
+      status.textContent = 'Couldn’t check for updates. Are you online?';
+      return;
+    }
+    if (registration.waiting) {
+      status.textContent = 'A new version is ready. Tap Update at the top of the screen.';
+      showUpdateBar();
+    } else if (registration.installing) {
+      const worker = registration.installing;
+      status.textContent = 'A new version is downloading…';
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed') status.textContent = 'A new version is ready. Tap Update at the top of the screen.';
+        if (worker.state === 'redundant') status.textContent = 'The download didn’t finish. Try again later.';
+      });
+    } else {
+      status.textContent = 'You have the latest version.';
+    }
+  }
+
+  async function restoreCopy(at) {
+    const yes = await confirmDialog({
+      title: 'Go back to before the update?',
+      body: 'Your stock and history go back to how they were on ' + dayFormat.format(new Date(at)) + ' at '
+        + timeFormat.format(new Date(at)) + '. Anything recorded since then is lost.',
+      confirmLabel: 'Restore',
+      danger: true,
+    });
+    if (!yes) return;
+    attempt(() => {
+      store.restoreCopy();
+      render();
+      showToast('Restored from before the update.');
+    });
+  }
+
+  function versionCard() {
+    const version = h('span', null, '…');
+    appVersion().then((value) => {
+      version.textContent = value === null ? 'unknown' : String(value);
+    });
+    const status = h('p', { class: 'muted small', role: 'status' });
+    const copyAt = store.copyTime();
+    return h('section', { class: 'card' },
+      h('h2', null, 'App version'),
+      h('p', { class: 'muted' }, 'Version ', version, '. The app checks for new versions by itself and shows an Update button when one is ready. '
+        + 'Updating keeps all your stock and history.'),
+      h('div', { class: 'stack' },
+        h('button', { class: 'btn btn-wide', type: 'button', onclick: () => checkForUpdates(status) }, 'Check for updates'),
+        status,
+        copyAt !== null ? h('button', { class: 'btn btn-wide', type: 'button', onclick: () => restoreCopy(copyAt) },
+          'Restore data from before the last update') : null));
+  }
+
   render();
 
+  try {
+    if (sessionStorage.getItem(UPDATED_FLAG)) {
+      sessionStorage.removeItem(UPDATED_FLAG);
+      showToast('Van Stock is updated. Your stock is just as you left it.');
+    }
+  } catch (err) {
+    // Without session storage there is simply no message.
+  }
+
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      // Only after Update is tapped. The first install also takes control, and needs no reload.
+      if (updates.applying) location.reload();
+    });
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('sw.js').catch(() => {});
+      navigator.serviceWorker.register('sw.js').then(watchForUpdates).catch(() => {});
     });
   }
 })();

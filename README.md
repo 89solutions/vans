@@ -45,3 +45,14 @@ Then open <http://localhost:8123>. For the tests, open <http://localhost:8123/te
 Upload the files to any static host. Offline use and home-screen install need HTTPS.
 
 When adding a new file the app needs offline, list it in `FILES` in `sw.js`.
+
+## Releasing an update
+
+1. Raise `VERSION` at the top of `sw.js` by one. Do this for every release, however small. Phones only notice a release when `sw.js` changes.
+2. Upload all the changed files, including `sw.js`.
+
+Each phone checks for a new version when the app opens, when it comes back on screen, and every hour while open. It downloads the whole new version in the background, then shows **A new version of Van Stock is ready** with an **Update** button. If that's ignored, the new version starts the next time the app is fully closed and reopened.
+
+Updating replaces the app's files only. Customers' stock is stored separately and is kept. Just before updating, the app also saves a copy of the stock, which **Restore data from before the last update** on the More tab can bring back. The More tab shows the version a phone is running.
+
+If a release changes how data is saved, `cleanState` in `store.js` must still load the older shape. Add a test for it in `tests/store.test.html`.

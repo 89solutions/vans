@@ -3,6 +3,7 @@
   'use strict';
 
   const STORAGE_KEY = 'vans.state.v1';
+  const COPY_KEY = STORAGE_KEY + '.before-update';
   const MAX_QTY = 1000000;
   // Repeat taps on the same item within this window become one history entry.
   const MERGE_WINDOW_MS = 60 * 1000;
@@ -500,6 +501,33 @@
       reset() {
         state = emptyState();
         save();
+      },
+
+      // A copy of everything, taken just before the app updates, as a fallback if an update goes wrong.
+      keepCopy() {
+        try {
+          storage.setItem(COPY_KEY, JSON.stringify({ at: now(), state: state }));
+          return true;
+        } catch (err) {
+          onSaveError(err);
+          return false;
+        }
+      },
+
+      // When the copy was taken, or null if there is none.
+      copyTime() {
+        try {
+          const copy = JSON.parse(storage.getItem(COPY_KEY));
+          return copy && Number.isFinite(copy.at) ? copy.at : null;
+        } catch (err) {
+          return null;
+        }
+      },
+
+      restoreCopy() {
+        const saved = storage.getItem(COPY_KEY);
+        if (!saved) throw new Error('There is no copy from before an update.');
+        this.importJson(JSON.stringify(JSON.parse(saved).state));
       },
     };
   }
