@@ -2,7 +2,7 @@
 // To release an update: upload the changed files and raise VERSION by one. Phones notice the new
 // sw.js, download the whole new version in the background, and offer an Update button. Customers'
 // stock is kept separately on the phone, so an update never touches it.
-const VERSION = 9;
+const VERSION = 10;
 const CACHE = 'van-stock-release-' + VERSION;
 const FILES = [
   './',

@@ -899,3 +899,28 @@ button:disabled { cursor: default; }
 
 /* Update banner: the toast's look, at the top so it never covers the toast or the tabs. */
 .update-bar { top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
+
+/* Locked screen */
+.lock-screen { min-height: 70dvh; display: flex; flex-direction: column; }
+.lock-box {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+  padding: 24px 8px;
+}
+.lock-box .lock-icon {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  background: var(--surface-2);
+  border-radius: 999px;
+  color: var(--muted);
+}
+.lock-box .lock-icon svg { width: 30px; height: 30px; }
+.lock-box h1 { margin: 0; }
+.lock-box p { max-width: 22rem; }
