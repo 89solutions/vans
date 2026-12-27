@@ -91,6 +91,7 @@
     blank: '<path d="M12 5v14M5 12h14"/>',
     scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>'
       + '<path d="M7 8v8M10 8v8M14 8v8M17 8v8"/>',
+    lock: '<rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
   };
 
   // The van from the app icon, drawn in the text colour on an amber tile.
@@ -1943,16 +1944,96 @@
           'Restore data from before the last update') : null));
   }
 
-  render();
+  /* ---------- Remote lock ---------- */
 
-  try {
-    if (sessionStorage.getItem(UPDATED_FLAG)) {
-      sessionStorage.removeItem(UPDATED_FLAG);
-      showToast('Van Stock is updated. Your stock is just as you left it.');
-    }
-  } catch (err) {
-    // Without session storage there is simply no message.
+  // A switch the author controls from the server: lock.json says {"locked": true} or {"locked": false}.
+  // Locking shows a message and nothing else; it never touches the stock saved on the phone. The last
+  // seen state is remembered, so a locked app stays locked even with no signal.
+  const LOCK_FILE = 'lock.json';
+  const LOCK_STATE_KEY = 'vans.lock-state';
+
+  function onLocalhost() {
+    const host = location.hostname;
+    return host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
   }
+
+  function rememberedLock() {
+    try {
+      return localStorage.getItem(LOCK_STATE_KEY) === 'locked';
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function rememberLock(locked) {
+    try {
+      localStorage.setItem(LOCK_STATE_KEY, locked ? 'locked' : 'open');
+    } catch (err) {
+      // If it cannot be saved, the next open simply checks the server again.
+    }
+  }
+
+  // Reads lock.json past the offline cache, so a change is seen on the next open. Returns the saved
+  // state if the server cannot be reached, or after 2 seconds, so a slow or missing signal never
+  // unlocks a locked app or holds up opening.
+  function fetchLockState() {
+    return fetch(LOCK_FILE + '?t=' + Date.now(), { cache: 'no-store' })
+      .then((response) => {
+        if (!response.ok) throw new Error('No lock file.');
+        return response.json();
+      })
+      .then((data) => Boolean(data && data.locked));
+  }
+
+  function resolveLock() {
+    if (onLocalhost()) return Promise.resolve(false);
+    const saved = rememberedLock();
+    return Promise.race([
+      fetchLockState(),
+      new Promise((resolve) => setTimeout(() => resolve(saved), 2000)),
+    ]).then((locked) => {
+      rememberLock(locked);
+      return locked;
+    }).catch(() => saved);
+  }
+
+  function lockScreen() {
+    return h('div', { class: 'screen lock-screen' },
+      brandMark(),
+      h('div', { class: 'lock-box' },
+        h('span', { class: 'lock-icon' }, icon(ICONS.lock)),
+        h('h1', null, 'Van Stock is locked'),
+        h('p', { class: 'muted' }, 'Van Stock is locked, please contact the author to continue.')));
+  }
+
+  function applyLock(locked) {
+    const showing = !!root.querySelector('.lock-screen');
+    if (locked && !showing) root.replaceChildren(lockScreen());
+    else if (!locked && showing) render();
+  }
+
+  // Shows the remembered state at once, then checks the server and switches if it has changed.
+  function startApp() {
+    if (rememberedLock() && !onLocalhost()) root.replaceChildren(lockScreen());
+    else {
+      render();
+      try {
+        if (sessionStorage.getItem(UPDATED_FLAG)) {
+          sessionStorage.removeItem(UPDATED_FLAG);
+          showToast('Van Stock is updated. Your stock is just as you left it.');
+        }
+      } catch (err) {
+        // Without session storage there is simply no message.
+      }
+    }
+    resolveLock().then(applyLock);
+    // Re-checks when the app comes back on screen, so unlocking takes effect without a reinstall.
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') resolveLock().then(applyLock);
+    });
+  }
+
+  startApp();
 
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
     navigator.serviceWorker.addEventListener('controllerchange', () => {

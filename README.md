@@ -56,3 +56,12 @@ Each phone checks for a new version when the app opens, when it comes back on sc
 Updating replaces the app's files only. Customers' stock is stored separately and is kept. Just before updating, the app also saves a copy of the stock, which **Restore data from before the last update** on the More tab can bring back. The More tab shows the version a phone is running.
 
 If a release changes how data is saved, `cleanState` in `store.js` must still load the older shape. Add a test for it in `tests/store.test.html`.
+
+## Locking the app
+
+`lock.json` is a remote on/off switch. Each time the app opens it reads this file from the server, past the offline cache.
+
+- To lock: set `lock.json` to `{ "locked": true }` and upload that one file. On its next open with a connection, the app shows "Van Stock is locked, please contact the author to continue" and nothing else works.
+- To unlock: set it back to `{ "locked": false }`.
+
+Locking never touches the stock saved on the phone. The last seen state is remembered, so a locked app stays locked even offline. The app is never locked on `localhost`, so your own testing is unaffected. The lock check is built into the app, so flipping `lock.json` needs no new app version once a phone is on version 10 or later.
